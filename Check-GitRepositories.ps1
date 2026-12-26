@@ -3,13 +3,15 @@ Clear-Host
 $ErrorActionPreference = 'Stop'
 Get-Command git -ErrorAction Stop | Out-Null
 function Find-Repos($Path) {
+    Write-Progress -Activity 'Discovering repositories' -Status $Path
     if (Test-Path -LiteralPath (Join-Path $Path '.git')) { $Path }
     foreach ($d in Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction Continue) {
-        if ($d.Name -notin @('.git','.vs','bin','obj','node_modules') -and -not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Find-Repos $d.FullName }
+        if ($d.Name -notin @('.git','.vs','bin','obj','node_modules') -and $d.LinkType -notin @('Junction', 'SymbolicLink')) { Find-Repos $d.FullName }
     }
 }
 $repos = @(Find-Repos (Resolve-Path -LiteralPath $Root).Path | Sort-Object -Unique)
 $rows = @(foreach ($repo in $repos) {
+    Write-Host "Checking: $repo"
     $status = @(git --no-optional-locks -C $repo status --porcelain=v1 --branch --untracked-files=normal 2>&1)
     if ($LASTEXITCODE -ne 0) {
         [pscustomobject]@{ Repository=$repo; Changes=$null; Ahead=$null; Behind=$null; Status="ERROR: $($status -join ' ')" }; continue

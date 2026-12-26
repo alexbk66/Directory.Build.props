@@ -1,11 +1,15 @@
 param(
     [string]$Root = $PSScriptRoot,
     [switch]$All,
-    [switch]$Details
+    [switch]$Details,
+    [switch]$Full
 )
 
 Clear-Host
 $ErrorActionPreference = 'Stop'
+
+# Full includes details and commit summaries (no fetch).
+if ($Full) { $Details = $true }
 
 Get-Command git -ErrorAction Stop | Out-Null
 
@@ -186,6 +190,29 @@ if ($Details) {
 
         foreach ($file in $row.DirtyFiles) {
             Write-Host "  $file"
+        }
+
+        if ($Full) {
+            $ranges = @()
+            if ($row.Ahead -gt 0) {
+                $ranges += @{ Label = 'Local commits not in tracking ref'; Range = '@{upstream}..HEAD' }
+            }
+            if ($row.Behind -gt 0) {
+                $ranges += @{ Label = 'Tracking-ref commits not in local branch'; Range = 'HEAD..@{upstream}' }
+            }
+
+            foreach ($entry in $ranges) {
+                Write-Host "  $($entry.Label):" -ForegroundColor Green
+                $log = @(git --no-optional-locks --no-pager -C $row.Repository log --oneline --stat --no-color $entry.Range 2>&1)
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "    ERROR: $($log -join ' ')" -ForegroundColor Yellow
+                }
+                else {
+                    foreach ($line in $log) {
+                        Write-Host "    $line"
+                    }
+                }
+            }
         }
 
         foreach ($suggestion in Get-RepoSuggestions $row $repos) {

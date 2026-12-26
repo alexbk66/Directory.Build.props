@@ -9,28 +9,15 @@ $ErrorActionPreference = 'Stop'
 Get-Command git -ErrorAction Stop | Out-Null
 
 function Find-Repos($Path) {
-    if (Test-Path -LiteralPath (Join-Path $Path '.git')) {
-        Write-Progress -Activity 'Discovering repositories' -Status $Path
-        $Path
-    }
-
-    foreach ($d in Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction Continue) {
-        if ($d.Name -in @('.git', '.vs', 'bin', 'obj', 'node_modules')) {
-            continue
-        }
-
-        if ($d.LinkType -in @('Junction', 'SymbolicLink')) {
-            continue
-        }
-
-        Find-Repos $d.FullName
-    }
+    Get-ChildItem -LiteralPath $Path -Filter '.git' -Recurse -Force |
+        ForEach-Object { [IO.Path]::GetDirectoryName($_.FullName) } |
+        Sort-Object -Unique
 }
 
 # Discover repositories
 $timer = [System.Diagnostics.Stopwatch]::StartNew()
 
-$repos = @(Find-Repos (Resolve-Path -LiteralPath $Root).Path | Sort-Object -Unique)
+$repos = @(Find-Repos $Root)
 
 Write-Progress -Activity 'Discovering repositories' -Completed
 Write-Host "Discovered $($repos.Count) repositories in $($timer.Elapsed.TotalSeconds.ToString('F1')) seconds."

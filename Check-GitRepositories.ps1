@@ -1,6 +1,7 @@
 param(
     [string]$Root = $PSScriptRoot,
-    [switch]$All
+    [switch]$All,
+    [switch]$Details
 )
 
 Clear-Host
@@ -19,13 +20,13 @@ $timer = [System.Diagnostics.Stopwatch]::StartNew()
 
 $repos = @(Find-Repos $Root)
 
-Write-Progress -Activity 'Discovering repositories' -Completed
 Write-Host "Discovered $($repos.Count) repositories in $($timer.Elapsed.TotalSeconds.ToString('F1')) seconds."
 Write-Host ''
 
 # Check repositories
 $timer.Restart()
 $i = 0
+$untrackedMode = if ($Details) { "all" } else { "normal" }
 
 $rows = @(foreach ($repo in $repos) {
     $i++
@@ -34,7 +35,7 @@ $rows = @(foreach ($repo in $repos) {
         -Status "$i/$($repos.Count): $repo" `
         -PercentComplete (100 * $i / $repos.Count)
 
-    $status = @(git --no-optional-locks -C $repo status --porcelain=v1 --branch --untracked-files=normal 2>&1)
+    $status = @(git --no-optional-locks -C $repo status --porcelain=v1 --branch --untracked-files=$untrackedMode 2>&1)
 
     if ($LASTEXITCODE -ne 0) {
         [pscustomobject]@{
@@ -43,12 +44,14 @@ $rows = @(foreach ($repo in $repos) {
             Ahead      = $null
             Behind     = $null
             Status     = "ERROR: $($status -join ' ')"
+            DirtyFiles = @()
         }
         continue
     }
 
     $header = [string]$status[0]
-    $changes = @($status | Select-Object -Skip 1).Count
+    $dirtyFiles = @($status | Select-Object -Skip 1)
+    $changes = $dirtyFiles.Count
 
     $ahead = 0
     $behind = 0
@@ -81,6 +84,7 @@ $rows = @(foreach ($repo in $repos) {
         Ahead      = $ahead
         Behind     = $behind
         Status     = $state -join ', '
+        DirtyFiles = $dirtyFiles
     }
 })
 
@@ -88,7 +92,19 @@ Write-Progress -Activity 'Checking repositories' -Completed
 
 $rows |
     Where-Object { $All -or $_.Status -ne 'Clean' } |
-    Format-Table -AutoSize -Wrap
+    Format-Table Repository, Changes, Ahead, Behind, Status -AutoSize -Wrap
+
+if ($Details) {
+    foreach ($row in $rows | Where-Object Changes -gt 0) {
+        Write-Host "`n$($row.Repository)" -ForegroundColor Cyan
+
+        foreach ($file in $row.DirtyFiles) {
+            Write-Host "  $file"
+        }
+    }
+
+    Write-Host ''
+}
 
 $dirty  = @($rows | Where-Object Changes -gt 0).Count
 $ahead  = @($rows | Where-Object Ahead -gt 0).Count
